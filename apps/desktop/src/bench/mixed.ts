@@ -152,6 +152,16 @@ export async function mixedLoad<T>(
     }
     if (!row?.done || row.status.kind !== "transferring")
       throw new Error(`Transfer did not start: ${JSON.stringify(row?.status)}`);
+    // Diagnostic fork run. Keep agent and SFTP active before starting the same flood.
+    await sleep(20_000);
+    const beforeFlood = await status();
+    if (
+      !working() ||
+      beforeFlood?.status.kind !== "transferring" ||
+      beforeFlood.done == null ||
+      beforeFlood.done <= row.done
+    )
+      throw new Error("The agent or SFTP transfer stopped during the pre-flood observation");
     const overlap: number[][] = [];
     const writes = [0, 0, 0];
     const renders = [0, 0, 0];
