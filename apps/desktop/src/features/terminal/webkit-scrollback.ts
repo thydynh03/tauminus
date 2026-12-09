@@ -44,6 +44,7 @@ type BufferService = {
   buffer: Buffer;
   isUserScrolling: boolean;
   _cachedBlankLine?: Line;
+  _setRecycleLineCopy?(copy: (line: Line, source: Line) => void): void;
   scroll(attributes: Attributes, wrapped?: boolean): void;
   buffers: {
     normal: Buffer;
@@ -232,10 +233,18 @@ function reuseHistory(service: BufferService, initial: Line): void {
     stockCopy.call(this, source);
   }
 
+  const hasRecycleHook = typeof service._setRecycleLineCopy === "function";
+  service._setRecycleLineCopy?.((line, source) => {
+    if (service.buffer.lines === activeRing) copyBlank.call(line, source);
+    else line.copyFrom(source);
+  });
+
   function followRing(lines: Ring): void {
     if (activeRing === lines) return;
     activeRing = lines;
     recent.clear();
+    if (hasRecycleHook) return;
+    // The headless package used by the differential tests has the stock hook path.
     const recycle = lines.recycle.bind(lines);
     lines.recycle = () => {
       const retired = recycle();

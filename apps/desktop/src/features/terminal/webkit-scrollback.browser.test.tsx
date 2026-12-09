@@ -27,3 +27,33 @@ test("a relative scroll during the write callback uses the new history extent", 
     host.remove();
   }
 });
+
+test("the native recycle hook preserves shared history during subsequent writes", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const options = { cols: 8, rows: 3, scrollback: 12, allowProposedApi: true };
+  const control = new Terminal(options);
+  const candidate = new Terminal(options);
+  try {
+    control.open(host);
+    candidate.open(host);
+    optimizeWebKitScrollback(candidate);
+    const terminals = [control, candidate];
+    const output = "a".repeat(400) + "\u001b[1;8H\u001b[1J" + "\r\nunique 界";
+    await Promise.all(
+      terminals.map((terminal) => new Promise<void>((resolve) => terminal.write(output, resolve))),
+    );
+    const [expected, actual] = terminals.map((terminal) => {
+      const buffer = terminal.buffer.active;
+      return Array.from({ length: buffer.length }, (_, index) => {
+        const line = buffer.getLine(index);
+        return [line?.isWrapped, line?.translateToString()];
+      });
+    });
+    expect(actual).toEqual(expected);
+  } finally {
+    control.dispose();
+    candidate.dispose();
+    host.remove();
+  }
+});
