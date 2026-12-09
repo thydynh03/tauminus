@@ -11,7 +11,12 @@ type Line = {
   _extendedAttrs: Record<number, unknown>;
   getFg(column: number): number;
   getBg(column: number): number;
-  clone: (this: Line, cells?: Uint32Array) => Line;
+  clone: (
+    this: Line,
+    cells?: Uint32Array,
+    combined?: Record<number, unknown>,
+    extended?: Record<number, unknown>,
+  ) => Line;
   copyFrom: (this: Line, source: Line) => void;
 };
 
@@ -97,6 +102,7 @@ type BrowserCore = {
 };
 
 const RECENT_ROWS = 64;
+const EMPTY_HISTORY_METADATA = Object.freeze({});
 
 function empty(metadata: Record<number, unknown>): boolean {
   for (const key in metadata) {
@@ -156,6 +162,8 @@ function reuseHistory(service: BufferService, initial: Line): void {
   const recent = new Map<number, Uint32Array>();
   let activeRing: Ring | undefined;
   let reusable: Uint32Array | undefined;
+  let reusableCombined: Line["_combined"] | undefined;
+  let reusableExtended: Line["_extendedAttrs"] | undefined;
   let blankTemplate: Line | undefined;
   let blankIsPlain = false;
   let columns = service.cols;
@@ -171,6 +179,10 @@ function reuseHistory(service: BufferService, initial: Line): void {
     if (candidate === cells) return undefined;
     if (candidate && sameCells(cells, candidate)) {
       line._data = candidate;
+      reusableCombined = line._combined;
+      reusableExtended = line._extendedAttrs;
+      line._combined = EMPTY_HISTORY_METADATA;
+      line._extendedAttrs = EMPTY_HISTORY_METADATA;
       shared.add(candidate);
       return cells;
     }
@@ -194,6 +206,12 @@ function reuseHistory(service: BufferService, initial: Line): void {
     } else {
       const key = cellKey(cells);
       if (recent.get(key) === cells) recent.delete(key);
+    }
+    if (this._combined === EMPTY_HISTORY_METADATA) {
+      this._combined = reusableCombined ?? {};
+      this._extendedAttrs = reusableExtended ?? {};
+      reusableCombined = undefined;
+      reusableExtended = undefined;
     }
     if (blankTemplate !== source) {
       // BufferService reuses the same blank template until its width or
@@ -235,6 +253,10 @@ function reuseHistory(service: BufferService, initial: Line): void {
       for (let i = first; i < normal.ybase; i += 1) {
         const line = normal.lines.get(i);
         if (line && shared.has(line._data)) line._data = line._data.slice();
+        if (line?._combined === EMPTY_HISTORY_METADATA) {
+          line._combined = {};
+          line._extendedAttrs = {};
+        }
       }
       recent.clear();
     }
@@ -269,6 +291,10 @@ function reuseHistory(service: BufferService, initial: Line): void {
 
     followRing(lines);
     const previous = reusable;
+    const previousCombined = reusableCombined;
+    const previousExtended = reusableExtended;
+    reusableCombined = undefined;
+    reusableExtended = undefined;
     reusable = archive(leaving);
     const template = service._cachedBlankLine;
     const stockClone =
@@ -282,8 +308,12 @@ function reuseHistory(service: BufferService, initial: Line): void {
     if (template && stockClone) {
       template.clone = function () {
         const cells = reusable;
+        const combined = reusableCombined;
+        const extended = reusableExtended;
         reusable = undefined;
-        return stockClone.call(this, cells);
+        reusableCombined = undefined;
+        reusableExtended = undefined;
+        return stockClone.call(this, cells, combined, extended);
       };
     }
     try {
@@ -291,6 +321,8 @@ function reuseHistory(service: BufferService, initial: Line): void {
     } finally {
       if (template && stockClone) template.clone = stockClone;
       reusable = previous;
+      reusableCombined = previousCombined;
+      reusableExtended = previousExtended;
     }
   };
 }
