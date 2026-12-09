@@ -77,6 +77,41 @@ export async function mixedLoad<T>(
       throw new Error("A mixed-load terminal was lost or replaced");
   };
   verifyPanes();
+  // Fork-only experiment using the pinned xterm build's BufferLine shape.
+  type BufferLine = {
+    length: number;
+    _data: Uint32Array;
+    _combined: Record<string, unknown>;
+    _extendedAttrs: Record<string, unknown>;
+    isWrapped: boolean;
+    copyFrom(line: BufferLine): void;
+  };
+  const frontend = panes[0]!.terminal as unknown as {
+    _core: { _bufferService: { buffer: { lines: { get(index: number): BufferLine } } } };
+  };
+  const line = frontend._core._bufferService.buffer.lines.get(0);
+  const prototype = Object.getPrototypeOf(line) as BufferLine;
+  const copyFrom = prototype.copyFrom;
+  const empty = (map: Record<string, unknown>) => {
+    for (const key in map) {
+      if (Object.hasOwn(map, key)) return false;
+    }
+    return true;
+  };
+  prototype.copyFrom = function (this: BufferLine, source) {
+    if (
+      this.length === source.length &&
+      empty(this._combined) &&
+      empty(this._extendedAttrs) &&
+      empty(source._combined) &&
+      empty(source._extendedAttrs)
+    ) {
+      this._data.set(source._data);
+      this.isWrapped = source.isWrapped;
+    } else {
+      copyFrom.call(this, source);
+    }
+  };
   const baselineStart = now();
   await sleep(6500);
   const baseline = [baselineStart, now()];
