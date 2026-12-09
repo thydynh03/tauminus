@@ -2749,8 +2749,11 @@ export class TerminalController {
    */
   #checkFill(): void {
     const prompt = this.#fillPrompt();
-    const line = prompt?.key ?? this.#cursorTail().key;
-    if (this.#fill !== undefined && this.#fill.kind !== "offer" && this.#fill.line !== line) {
+    if (
+      this.#fill !== undefined &&
+      this.#fill.kind !== "offer" &&
+      this.#fill.line !== (prompt?.key ?? this.#cursorTail().key)
+    ) {
       this.#fill = undefined;
       this.#notify();
     }
