@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { grammarTables } from "./scripts/grammar-tables.ts";
 
 // Port and watch settings follow the Tauri Vite template: the Tauri CLI
@@ -21,9 +21,43 @@ function revision(): string {
   }
 }
 
+// Fork-only measurement of repeated scroll notices in the pinned xterm build.
+function stableScrollProbe(): Plugin {
+  return {
+    name: "tauminus-stable-scroll-probe",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/\/@xterm\/xterm\/lib\/xterm\.m?js$/u.test(id)) return;
+      const dispatch = "this._onScroll.fire({position:this._bufferService.buffer.ydisp})";
+      if (code.indexOf(dispatch) === -1 || code.indexOf(dispatch) !== code.lastIndexOf(dispatch))
+        throw new Error("Pinned xterm scroll event changed");
+      const emit = [
+        "this._stableBuffer!==this._bufferService.buffer",
+        "this._stablePosition!==this._bufferService.buffer.ydisp",
+        "this._bufferService.isUserScrolling",
+        "this.options.screenReaderMode",
+        "this._selectionService?._model.selectionStart",
+      ].join("||");
+      const advance = [
+        "this._stableBuffer=this._bufferService.buffer",
+        "this._stablePosition=this._bufferService.buffer.ydisp",
+        "this._onScroll.fire({position:this._stablePosition})",
+      ].join(",");
+      return code.replace(dispatch, `((${emit})&&(${advance}))`);
+    },
+  };
+}
+
 export default defineConfig({
   define: { TAUMINUS_BUILD_REVISION: JSON.stringify(revision()) },
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), grammarTables()],
+  plugins: [
+    react(),
+    babel({ presets: [reactCompilerPreset()] }),
+    tailwindcss(),
+    grammarTables(),
+    process.env.VITE_TAUMINUS_BENCH === "1" ? stableScrollProbe() : undefined,
+  ],
   resolve: {
     tsconfigPaths: true,
   },
