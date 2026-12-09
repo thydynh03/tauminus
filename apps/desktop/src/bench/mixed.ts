@@ -9,6 +9,8 @@ import type { SettingsClient } from "@/ipc/settings.ts";
 import { tauriSessions, type TerminalSession } from "@/ipc/sessions.ts";
 import { paneIds } from "@/features/workspace/layout.ts";
 
+import { installCoalescedViewport, installSharedHistory } from "./shared-history-experiment.js";
+
 const now = () => Math.round(performance.timeOrigin + performance.now());
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -77,6 +79,10 @@ export async function mixedLoad<T>(
       throw new Error("A mixed-load terminal was lost or replaced");
   };
   verifyPanes();
+  for (const pane of panes) {
+    installSharedHistory(pane.terminal);
+    installCoalescedViewport(pane.terminal);
+  }
   const baselineStart = now();
   await sleep(6500);
   const baseline = [baselineStart, now()];
