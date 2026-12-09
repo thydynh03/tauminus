@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from bench_mixed import check, configure_desktop
+from bench_mixed import check, configure_desktop, webkit_rss_detail
 
 
 class ScratchDesktopTest(unittest.TestCase):
@@ -21,6 +21,23 @@ class ScratchDesktopTest(unittest.TestCase):
             self.assertEqual(host["settings"]["user"], "benchuser")
             self.assertEqual(host["settings"]["port"], 49173)
             self.assertEqual(host["settings"]["identityFiles"], [str(Path(temp) / "client")])
+
+
+class WebKitSampleTest(unittest.TestCase):
+    def test_records_mapping_types_for_the_sampled_process_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            proc = Path(temp)
+            process = proc / "123"
+            process.mkdir()
+            (process / "status").write_text("RssAnon:\t28 kB\nRssFile:\t12 kB\nRssShmem:\t8 kB\n")
+            (process / "stat").write_text("123 (WebKit) S " + "0 " * 18 + "42 0 0")
+            group = {(123, 42): (0, 48, "WebKitWebProces"), (123, 41): (0, 50, "WebKitWebProces")}
+            self.assertEqual(webkit_rss_detail(group, proc), [{
+                "pid": 123,
+                "started": 42,
+                "name": "WebKitWebProces",
+                "rssKiB": {"RssAnon": 28, "RssFile": 12, "RssShmem": 8},
+            }])
 
 
 class MixedBudgetTest(unittest.TestCase):

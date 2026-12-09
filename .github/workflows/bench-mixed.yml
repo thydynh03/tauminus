@@ -46,7 +46,7 @@ jobs:
           sudo --preserve-env=WEBKIT_DISABLE_DMABUF_RENDERER unshare --net bash -eu -c '
             ip link set lo up
             exec runuser -u "$1" -- xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
-              python3 -B ci/bench_mixed.py target/release/tauminus-desktop target/release/xtask mixed-out
+              python3 -B ci/bench_mixed.py target/release/tauminus-desktop target/release/xtask mixed-out --rss-detail
           ' bash "$(id -un)"
       - name: Keep timestamps, measurements and logs
         if: always()

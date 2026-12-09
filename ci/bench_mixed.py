@@ -19,6 +19,29 @@ import time
 from bench_session_load import process_sample, rss_kib, running, sshd_fixture, wait_for
 
 
+
+def webkit_rss_detail(web, proc_root=Path("/proc")):
+    fields = {"RssAnon", "RssFile", "RssShmem"}
+    processes = []
+    for (pid, started), (_, _, name) in sorted(web.items()):
+        process = proc_root / str(pid)
+        try:
+            status = (process / "status").read_text()
+            stat = (process / "stat").read_text()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if int(stat.rsplit(")", 1)[1].split()[19]) != started:
+            continue
+        rss = {}
+        for line in status.splitlines():
+            field, _, value = line.partition(":")
+            if field in fields:
+                rss[field] = int(value.split()[0])
+        if rss.keys() == fields:
+            processes.append({"pid": pid, "started": started, "name": name, "rssKiB": rss})
+    return processes
+
+
 def complete_window(times, start, end, max_gap):
     return (len(times) >= 2 and times[0] - start <= max_gap and end - times[-1] <= max_gap
             and all(0 < b - a <= max_gap for a, b in zip(times, times[1:])))
@@ -199,6 +222,8 @@ def measure(binary, xtask, out, scratch, report):
                 else:
                     ids = ",".join(f"{pid}/{start}" for pid, start in sorted(web))
                     sample = [round(time.time() * 1000), rss_kib(backend), rss_kib(web), ids]
+                    if "webviewRssDetail" in report:
+                        report["webviewRssDetail"].append([sample[0], webkit_rss_detail(web)])
                 report["samples"].append(sample)
                 time.sleep(1)
     native = json.loads(raw.read_text())
@@ -217,10 +242,13 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("xtask", type=Path)
     parser.add_argument("output", type=Path, help="a new directory for these measurements")
+    parser.add_argument("--rss-detail", action="store_true", help="record WebKit RSS by mapping type")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     report = {"samples": []}
+    if args.rss_detail:
+        report["webviewRssDetail"] = []
     with tempfile.TemporaryDirectory(prefix="tauminus-mixed-") as temp:
         try:
             measure(args.binary.resolve(strict=True), args.xtask.resolve(strict=True), out, Path(temp), report)
@@ -228,7 +256,7 @@ def main():
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
             report["failed"] = [str(error)]
     (out / "mixed.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("samples", "overlap")}, indent=2))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("samples", "overlap", "webviewRssDetail")}, indent=2))
     return int(bool(report["failed"]))
 
 
