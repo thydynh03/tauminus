@@ -147,3 +147,38 @@ export function installCoalescedViewport(terminal) {
   };
 }
 
+const rendering = {cacheHit:0, cacheMiss:0};
+export function installRowCache(term) {
+  const core = term._core;
+  const renderer = core._renderService._renderer.value;
+  const factory = renderer._rowFactory;
+  const create = factory.createRow;
+  const cache = [];
+  factory.createRow = function (line, absoluteRow, cursor, style, inactive, x, blink, width, widthCache, linkStart, linkEnd) {
+    const row = absoluteRow - core._bufferService.buffer.ydisp;
+    const eligible = !cursor && linkStart === -1 && linkEnd === -1 &&
+      !factory._selectionStart && !factory._selectionEnd &&
+      !Object.keys(line._combined).length && !Object.keys(line._extendedAttrs).length;
+    const existing = cache[row];
+    if (eligible && existing && existing.colors === factory._themeService.colors &&
+        existing.width === width && existing.data.length === line._data.length &&
+        existing.data.every((cell,i)=>cell===line._data[i])) {
+      rendering.cacheHit++;
+      return existing.nodes;
+    }
+    const nodes = create.call(this,line,absoluteRow,cursor,style,inactive,x,blink,width,widthCache,linkStart,linkEnd);
+    if (eligible) cache[row] = {data:line._data.slice(), colors:factory._themeService.colors,width,nodes};
+    else cache[row] = undefined;
+    rendering.cacheMiss++;
+    return nodes;
+  };
+  for (const row of renderer._rowElements) {
+    const replace = row.replaceChildren;
+    row.replaceChildren = function (...nodes) {
+      if (this.childNodes.length === nodes.length &&
+          nodes.every((node,i)=>this.childNodes[i]===node)) return;
+      replace.call(this,...nodes);
+    };
+  }
+}
+
