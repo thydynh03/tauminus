@@ -77,6 +77,9 @@ export async function mixedLoad<T>(
       throw new Error("A mixed-load terminal was lost or replaced");
   };
   verifyPanes();
+  // Diagnostic run only. Keep the full four-pane workload and change this one factor.
+  const scrollback = 1000;
+  for (const pane of panes) pane.terminal.options.scrollback = scrollback;
   const baselineStart = now();
   await sleep(6500);
   const baseline = [baselineStart, now()];
@@ -208,7 +211,7 @@ export async function mixedLoad<T>(
     } while (now() < finishBy);
     if (row?.status.kind !== "completed")
       throw new Error(`Download failed: ${JSON.stringify(row?.status)}`);
-    return { panes: original, baseline, agent, transfer, scenario, overlap };
+    return { panes: original, baseline, agent, transfer, scenario, overlap, scrollback };
   } finally {
     try {
       if (transfer !== undefined) await files.cancel(transfer);
